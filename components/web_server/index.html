@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Audio Player</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #011b61; color: white; margin: 0; padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; background: #022687; padding: 20px; border-radius: 10px; }
+        .section { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #4a6fa5; }
+        h2 { margin-top: 0; color: #00e5ff; }
+        input, select, button { padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; border-radius: 5px; border: none; }
+        button { background-color: #00e5ff; color: #011b61; font-weight: bold; cursor: pointer; }
+        button:hover { background-color: #00b8cc; }
+        
+        .playlist-header { display: flex; justify-content: space-between; align-items: center; margin-top: 15px; background: #011b61; padding: 5px 10px; border-radius: 5px;}
+        .playlist-name { font-weight: bold; color: #ff9800; }
+        .track-list { margin: 5px 0 0 15px; padding-left: 10px; border-left: 2px solid #4a6fa5; list-style: none; }
+        .track-item { display: flex; justify-content: space-between; align-items: center; font-size: 0.9em; margin-bottom: 5px; background: rgba(255,255,255,0.05); padding: 5px; border-radius: 4px;}
+        
+        .delete-btn { width: auto; padding: 5px 10px; background-color: #ff4c4c; color: white; font-size: 0.8em; margin: 0; border-radius: 3px; }
+        .delete-btn:hover { background-color: #ff1c1c; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+        <div class="section">
+        <h2>Upload Track</h2>
+        <form id="uploadForm">
+            <label>Select Playlist:</label>
+            <select id="playlistSelect" name="playlist" required>
+                <option value="">Loading...</option> 
+            </select>
+            <input type="file" id="fileInput" name="file" accept=".mp3,.wav,.ogg" required>
+            <button type="submit" id="uploadBtn">Upload</button>
+        </form>
+    </div>
+
+        <div class="section">
+        <h2>New Playlist</h2>
+        <form id="createFolderForm">
+            <input type="text" id="newPlaylistName" placeholder="Playlist Name (e.g. Rock)" required pattern="[a-zA-Z0-9_-]+">
+            <button type="submit" id="createBtn">Create</button>
+        </form>
+    </div>
+
+        <div class="section" style="border-bottom: none;">
+        <h2>Library</h2>
+        <div id="libraryContainer">Loading library...</div>
+    </div>
+</div>
+
+<script>
+    async function loadLibrary() {
+        try {
+            const response = await fetch('/api/files');
+            const data = await response.json();
+            
+            const select = document.getElementById('playlistSelect');
+            const libContainer = document.getElementById('libraryContainer');
+            
+            select.innerHTML = '';
+            libContainer.innerHTML = '';
+
+            if (data.length === 0) {
+                libContainer.innerHTML = '<p>No playlists found on SD card.</p>';
+                return;
+            }
+
+            data.forEach(item => {
+
+                let option = document.createElement('option');
+                option.value = item.playlist;
+                option.textContent = item.playlist;
+                select.appendChild(option);
+
+
+                let pBlock = document.createElement('div');
+                
+
+                pBlock.innerHTML = `
+                    <div class="playlist-header">
+                        <span class="playlist-name">📁 ${item.playlist}</span>
+                        <button class="delete-btn" onclick="deletePlaylist('${item.playlist}')">Delete Folder</button>
+                    </div>
+                `;
+                
+                let tList = document.createElement('ul');
+                tList.className = 'track-list';
+                
+                if (item.tracks.length === 0) {
+                    tList.innerHTML = '<li class="track-item" style="color: #888;">Empty</li>';
+                } else {
+                    item.tracks.forEach(track => {
+                        let li = document.createElement('li');
+                        li.className = 'track-item';
+                        li.innerHTML = `
+                            <span>🎵 ${track}</span>
+                            <button class="delete-btn" onclick="deleteTrack('${item.playlist}', '${track}')">X</button>
+                        `;
+                        tList.appendChild(li);
+                    });
+                }
+                
+                pBlock.appendChild(tList);
+                libContainer.appendChild(pBlock);
+            });
+        } catch (e) {
+            document.getElementById('libraryContainer').innerHTML = 'Error loading library.';
+        }
+    }
+
+
+    document.getElementById('uploadForm').onsubmit = async (e) => {
+        e.preventDefault(); 
+        
+        const playlist = document.getElementById('playlistSelect').value;
+        const fileInput = document.getElementById('fileInput');
+        const file = fileInput.files[0];
+        const btn = document.getElementById('uploadBtn');
+
+        if (!playlist || !file) {
+            alert('Select playlist and file');
+            return;
+        }
+
+        btn.textContent = 'Uploading...';
+        btn.disabled = true;
+
+        try {
+
+            const response = await fetch('/api/upload', { 
+                method: 'POST', 
+                headers: {
+                    'X-Playlist': encodeURIComponent(playlist),
+                    'X-Track': encodeURIComponent(file.name)
+                },
+                body: file 
+            });
+            
+            if (response.ok) {
+                alert('Upload Success!');
+                e.target.reset();
+                loadLibrary(); 
+            } else {
+                alert('Upload failed. Status: ' + response.status);
+            }
+        } catch (error) {
+            alert('Connection error.');
+        } finally {
+            btn.textContent = 'Upload';
+            btn.disabled = false;
+        }
+    };
+
+    document.getElementById('createFolderForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('newPlaylistName').value;
+        const btn = document.getElementById('createBtn');
+        
+        btn.textContent = 'Creating...';
+        btn.disabled = true;
+
+        try {
+            const response = await fetch('/api/mkdir', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playlist: name })
+            });
+            if (response.ok) {
+                document.getElementById('newPlaylistName').value = '';
+                loadLibrary();
+            } else {
+                alert('Failed to create playlist.');
+            }
+        } catch (error) {
+            alert('Connection error.');
+        } finally {
+            btn.textContent = 'Create';
+            btn.disabled = false;
+        }
+    };
+
+    async function deletePlaylist(playlistName) {
+        if (!confirm(`Are you sure you want to delete the ENTIRE playlist "${playlistName}"?`)) return;
+
+        try {
+            const response = await fetch('/api/playlist', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playlist: playlistName })
+            });
+            if (response.ok) {
+                loadLibrary();
+            } else {
+                alert('Failed to delete playlist.');
+            }
+        } catch (error) {
+            alert('Connection error.');
+        }
+    }
+
+    async function deleteTrack(playlistName, trackName) {
+        if (!confirm(`Delete track "${trackName}"?`)) return;
+
+        try {
+            const response = await fetch('/api/file', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playlist: playlistName, file: trackName })
+            });
+            if (response.ok) {
+                loadLibrary();
+            } else {
+                alert('Failed to delete track.');
+            }
+        } catch (error) {
+            alert('Connection error.');
+        }
+    }
+
+    loadLibrary();
+</script>
+</body>
+</html>

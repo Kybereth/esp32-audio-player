@@ -1,0 +1,17 @@
+build/
+managed_components/
+.vscode/
+.idea/
+*.pyc
+__pycache__/
+.DS_Store
+all_code.txt
+all_player_code.txt
+.clang-format
+*.zip
+sdkconfig.old
+check_identity.sh
+latex/
+html/
+docs/
+Doxyfile
