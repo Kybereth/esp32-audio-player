@@ -153,6 +153,17 @@ namespace Core {
 
         switch (msg.cmd) {
         case PlayerCmd::PLAY_INDEX: {
+            const bool loaded = (_decoder != nullptr && (_state == PlayerState::PLAYING || _state == PlayerState::PAUSED));
+            const bool same_track = (_have_context && msg.track_index == _index && std::strncmp(msg.playlist, _playlist, kNameMax) == 0);
+
+            if (loaded && same_track){
+                if (_state == PlayerState::PAUSED){
+                    set_paused(false);
+                }
+                break;
+            }
+
+
             const StartResult r = try_start(msg.playlist, msg.track_index);
             if (r != StartResult::OK) {
                 _error = (r == StartResult::NO_SUCH_TRACK) ? PlayerError::NO_SUCH_TRACK : PlayerError::OPEN_FAILED;
